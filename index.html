@@ -188,8 +188,14 @@
         <div class="pal" id="toneLight"></div>
         <div class="toggle"><div>See-through holes in letters<small>The inside of B, A, O and similar shows the shirt instead of a color</small></div><input type="checkbox" id="toneHoles" checked></div>
         <button class="btn dark" id="toneApply" style="width:100%;margin-top:6px">Apply to whole logo</button>
-        <button class="btn" id="tonePart" style="width:100%;margin-top:8px">Change just one part (like BASEBALL)</button>
-        <p class="hint" id="tonePartHint">Pick the colors above, tap this button, then drag a box around the part on the picture. Only that part changes. Plain letters take the <b>Dark parts</b> color.</p>
+        <h2 style="margin-top:16px">Change just one part</h2>
+        <p class="hint" style="margin:0 0 4px">Like recoloring only BASEBALL and leaving the GS alone.</p>
+        <label class="f">Letter color</label>
+        <div class="pal" id="tonePMain"></div>
+        <label class="f">Outline color <small>(if the letters have one)</small></label>
+        <div class="pal" id="tonePEdge"></div>
+        <button class="btn dark" id="tonePart" style="width:100%;margin-top:10px">Drag a box around the part</button>
+        <p class="hint" id="tonePartHint">Pick the colors, tap the button, then drag a box around the part on the picture. Only that part changes.</p>
       </div>
       <div class="card">
         <h2>Fix colors</h2>
@@ -403,7 +409,7 @@
     </div>
   </div>
 </main>
-<p class="hint" style="text-align:center;margin:18px 0 28px">Version: Dec 3, 7:55 PM — Team colors: change just one part (like BASEBALL) with a box</p>
+<p class="hint" style="text-align:center;margin:18px 0 28px">Version: Dec 3, 8:05 PM — Change just one part: pick a letter color and outline color</p>
 
 <div class="busy" id="busy"><div class="spin"></div><div id="busyMsg">Working…</div></div>
 
@@ -878,8 +884,8 @@ function toneSplit(d, N) {
     const T = lum(d[i], d[i + 1], d[i + 2]) <= thr ? D : L; T[0] += d[i]; T[1] += d[i + 1]; T[2] += d[i + 2]; T[3]++; }
   const avg = T => T[3] ? [T[0] / T[3], T[1] / T[3], T[2] / T[3]] : null;
   const dc = avg(D), lc = avg(L);
-  if (!dc || !lc || Math.abs(lum(...lc) - lum(...dc)) < 40) return { D: dc || lc, L: null };
-  return { D: dc, L: lc };
+  if (!dc || !lc || Math.abs(lum(...lc) - lum(...dc)) < 40) return { D: dc || lc, L: null, nD: D[3] + L[3], nL: 0 };
+  return { D: dc, L: lc, nD: D[3], nL: L[3] };
 }
 function toneT(d, i, D, L) {
   if (!L) return 0;
@@ -902,8 +908,13 @@ function toneHoles(d, W, H, tv) {
   for (let p = 0; p < N; p++) { const c = light[p]; if (c < 0) continue; const x = p % W, y = (p / W) | 0;
     if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { open[c] = 1; continue; }
     for (const q of [p - 1, p + 1, p - W, p + W]) { if (d[q * 4 + 3] < 128) open[c] = 1; else if (dark[q] >= 0 && touches[c].size < 3) touches[c].add(dark[q]); } }
+  const sums = Array.from({ length: nl }, () => [0, 0, 0, 0]);
+  for (let p = 0; p < N; p++) { const c = light[p]; if (c < 0) continue; const i = p * 4, e = sums[c]; e[0] += d[i]; e[1] += d[i + 1]; e[2] += d[i + 2]; e[3]++; }
+  const bgc = S.bg || [255, 255, 255];
+  const bgLike = c => { const e = sums[c]; return e[3] && Math.max(...[0, 1, 2].map(j => Math.abs(e[j] / e[3] - bgc[j]))) < 45; };
   const hole = new Uint8Array(N); let any = false;
-  for (let p = 0; p < N; p++) { const c = light[p]; if (c >= 0 && !open[c] && touches[c].size <= 1) { hole[p] = 1; any = true; } }
+  const isHole = new Uint8Array(nl); for (let c = 0; c < nl; c++) isHole[c] = !open[c] && touches[c].size <= 1 && bgLike(c);
+  for (let p = 0; p < N; p++) { const c = light[p]; if (c >= 0 && isHole[c]) { hole[p] = 1; any = true; } }
   if (!any) return hole;
   for (let r = 0; r < 2; r++) { const add = []; // grow over the anti-aliased edge
     for (let p = 0; p < N; p++) { if (hole[p] || d[p * 4 + 3] < 16) continue; const x = p % W;
@@ -923,7 +934,16 @@ function applyTone(img, op) {
   const { D, L } = sp, tv = new Float32Array(N);
   for (let p = 0; p < N; p++) tv[p] = toneT(d, p * 4, D, L);
   const hole = op.holes && L ? toneHoles(d, W, H, tv) : null;
-  const A = op.dark ? hex2rgb(op.dark) : null, B0 = op.light ? hex2rgb(op.light) : null;
+  let dark = op.dark, light = op.light;
+  if (op.part) { // part mode: the colour covering most of the part = the letters; the other = their outline
+    const hx3 = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+    const mainIsLight = L && sp.nL > sp.nD, mainC = op.part.main, edge = op.part.edge;
+    const edgeC = edge === 'keep' ? hx3(mainIsLight ? D : (L || D)) : edge;
+    if (!L) { dark = mainC; light = null; }
+    else if (mainIsLight) { light = mainC; dark = edgeC; }
+    else { dark = mainC; light = edgeC; }
+  }
+  const A = dark ? hex2rgb(dark) : null, B0 = light ? hex2rgb(light) : null;
   for (let p = 0; p < N; p++) {
     const i = p * 4; if (d[i + 3] < 1) continue;
     if (bx) { const x = p % W, y = (p / W) | 0; if (x < bx.x0 || x > bx.x1 || y < bx.y0 || y > bx.y1) continue; }
@@ -973,8 +993,69 @@ function applyPlain(img, op) {
   return true;
 }
 
+/* One part (like BASEBALL): inside the box, peel the shapes from the outside in. The innermost shapes
+   are the letters; everything around them (outer edge, borders) is the outline. */
+function applyPart(img, op) {
+  const d = img.data, W = img.width, { x0, y0, x1, y1 } = op.box, bw = x1 - x0 + 1, bh = y1 - y0 + 1, M = bw * bh;
+  const P = k => ((y0 + ((k / bw) | 0)) * W + x0 + k % bw) * 4;
+  const sub = new Uint8ClampedArray(M * 4); for (let k = 0; k < M; k++) sub.set(d.subarray(P(k), P(k) + 4), k * 4);
+  const sp = toneSplit(sub, M); if (!sp) return false;
+  const { D, L } = sp, tv = new Float32Array(M), solid = new Uint8Array(M);
+  for (let k = 0; k < M; k++) { tv[k] = toneT(d, P(k), D, L); solid[k] = d[P(k) + 3] >= 128; }
+  const nb = k => { const x = k % bw; return [x > 0 ? k - 1 : -1, x < bw - 1 ? k + 1 : -1, k >= bw ? k - bw : -1, k < M - bw ? k + bw : -1]; };
+  // components: -2 = outside (transparent, reaches the box edge), -3 = holes, >= 0 = colour shapes
+  const comp = new Int32Array(M).fill(-1), st = new Int32Array(M), cls = []; let nc = 0;
+  const same = (a, b) => solid[a] && solid[b] ? (tv[a] > 0.5) === (tv[b] > 0.5) : !solid[a] && !solid[b];
+  for (let k0 = 0; k0 < M; k0++) {
+    if (comp[k0] !== -1) continue;
+    let s = 0, edge = false; const list = [k0]; comp[k0] = -9; st[s++] = k0;
+    while (s) { const k = st[--s], x = k % bw, y = (k / bw) | 0; if (x === 0 || y === 0 || x === bw - 1 || y === bh - 1) edge = true;
+      for (const q of nb(k)) if (q >= 0 && comp[q] === -1 && same(k, q)) { comp[q] = -9; st[s++] = q; list.push(q); } }
+    const id = solid[k0] ? nc++ : edge ? -2 : -3; if (solid[k0]) cls.push(tv[k0] > 0.5 ? 1 : 0);
+    for (const k of list) comp[k] = id;
+  }
+  if (!nc) return false;
+  const adj = Array.from({ length: nc }, () => new Set()), outside = new Uint8Array(nc);
+  for (let k = 0; k < M; k++) { const a = comp[k]; if (a < 0) continue;
+    for (const q of nb(k)) { if (q < 0) continue; const b = comp[q]; if (b === -2) outside[a] = 1; else if (b >= 0 && b !== a) adj[a].add(b); } }
+  const depth = new Int32Array(nc).fill(-1), queue = [];
+  for (let c = 0; c < nc; c++) if (outside[c]) { depth[c] = 0; queue.push(c); }
+  for (let i = 0; i < queue.length; i++) for (const b of adj[queue[i]]) if (depth[b] < 0) { depth[b] = depth[queue[i]] + 1; queue.push(b); }
+  // the letters are the deepest shapes of each touching group (one letter with its outlines)
+  const grp = new Int32Array(nc).fill(-1), gmax = [];
+  for (let c0 = 0; c0 < nc; c0++) { if (grp[c0] >= 0) continue; const g = gmax.length, q = [c0]; grp[c0] = g; let m = depth[c0];
+    for (let i = 0; i < q.length; i++) { m = Math.max(m, depth[q[i]]); for (const b of adj[q[i]]) if (grp[b] < 0) { grp[b] = g; q.push(b); } }
+    gmax.push(m); }
+  const letter = new Uint8Array(nc);
+  for (let c = 0; c < nc; c++) letter[c] = depth[c] === gmax[grp[c]] ? 1 : 0;
+  const keepC = c => (cls[c] ? L : D) || D;
+  const newC = c => { // [r,g,b,a]
+    const v = letter[c] ? op.main : op.edge;
+    if (v === 'keep') return [...keepC(c), 1];
+    return v ? [...hex2rgb(v), 1] : [0, 0, 0, 0];
+  };
+  const cache = Array.from({ length: nc }, (_, c) => newC(c));
+  const out = new Uint8ClampedArray(M * 4);
+  for (let k = 0; k < M; k++) {
+    const i = P(k), c = comp[k]; if (c < 0) { out.set(d.subarray(i, i + 4), k * 4); continue; }
+    const f = cls[c] ? 1 - tv[k] : tv[k]; // how much of the neighbouring colour is mixed in
+    let other = -1;
+    if (f > 0.02) { const x = k % bw, y = (k / bw) | 0;
+      for (let r = 1; r <= 3 && other < 0; r++) for (let dy = -r; dy <= r && other < 0; dy++) for (let dx = -r; dx <= r; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue;
+        const b = comp[yy * bw + xx]; if (b >= 0 && cls[b] !== cls[c]) { other = b; break; } } }
+    const A = cache[c], B = other >= 0 ? cache[other] : A, w = other >= 0 ? f : 0;
+    const a = A[3] * (1 - w) + B[3] * w;
+    for (let j = 0; j < 3; j++) out[k * 4 + j] = a ? (A[j] * A[3] * (1 - w) + B[j] * B[3] * w) / a : 0;
+    out[k * 4 + 3] = Math.round(d[i + 3] * a);
+  }
+  for (let k = 0; k < M; k++) d.set(out.subarray(k * 4, k * 4 + 4), P(k));
+  return true;
+}
+
 function applyOp(img, op) {
   const d = img.data, W = img.width, H = img.height;
+  if (op.type === 'part') return applyPart(img, op);
   if (op.type === 'tone') return applyTone(img, op);
   if (op.type === 'plain') return applyPlain(img, op);
   if (op.type === 'swapclear') {
@@ -1267,7 +1348,7 @@ view.addEventListener('pointerup', e => {
   let op = null;
   if (S.tool === 'tonebox') {
     const q = toImg(e);
-    if (moved > 6) op = { type: 'tone', dark: TONE.dark || null, light: TONE.light || null, holes: $('#toneHoles').checked,
+    if (moved > 6) op = { type: 'part', main: TONE.pmain || '', edge: TONE.pedge,
       box: { x0: Math.min(drag.p[0], q[0]), y0: Math.min(drag.p[1], q[1]), x1: Math.max(drag.p[0], q[0]), y1: Math.max(drag.p[1], q[1]) } };
     else { drag = null; return; }
   } else if (S.tool === 'box') {
@@ -1283,8 +1364,8 @@ view.addEventListener('pointerup', e => {
   drag = null;
   if (op) {
     const test = copyID(S.work);
-    if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); if (op.type === 'tone') endTonePart(true); }
-    else if (op.type === 'tone') $('#tonePartHint').innerHTML = '<b style="color:#c0262d">Nothing found in that box — draw it around the part.</b>';
+    if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); if (op.type === 'part') endTonePart(true); }
+    else if (op.type === 'part') $('#tonePartHint').innerHTML = '<b style="color:#c0262d">Nothing found in that box — draw it around the part.</b>';
     else toast(op.type === 'plain' ? 'No outlined letters found — draw the box a little bigger than the words.' : op.type === 'box' ? 'No white found in that box.' : 'That spot is already transparent.');
   }
 });
@@ -1340,18 +1421,18 @@ $$('#boxMode button').forEach(b => b.onclick = () => {
 });
 /* team colors */
 const TONE_COLORS = [['#192649', 'GS - Dark Navy'], ['#559bcb', 'GS - Columbia Blue'], ['#9bddff', 'Light Columbia'], ['#ffffff', 'GS - White'], ['#111111', 'Black'], ['', 'See-through']];
-const TONE = { dark: '#192649', light: '#559bcb' };
+const TONE = { dark: '#192649', light: '#559bcb', pmain: '#192649', pedge: 'keep' };
 function toneChips(id, key) {
   const el = $(id); el.innerHTML = '';
-  for (const [c, name] of TONE_COLORS) {
+  for (const [c, name] of (key === 'pedge' ? [['keep', 'Keep as is'], ...TONE_COLORS] : TONE_COLORS)) {
     const b = document.createElement('button');
-    b.innerHTML = `<i style="${c ? 'background:' + c : 'background-image:linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%),linear-gradient(45deg,#ccc 25%,#fff 25%,#fff 75%,#ccc 75%);background-size:8px 8px;background-position:0 0,4px 4px'}"></i>${name}`;
+    b.innerHTML = c === 'keep' ? `<i style="background:linear-gradient(135deg,#192649 50%,#559bcb 50%)"></i>${name}` : `<i style="${c ? 'background:' + c : 'background-image:linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%),linear-gradient(45deg,#ccc 25%,#fff 25%,#fff 75%,#ccc 75%);background-size:8px 8px;background-position:0 0,4px 4px'}"></i>${name}`;
     b.classList.toggle('on', TONE[key] === c);
     b.onclick = () => { TONE[key] = c; toneChips(id, key); };
     el.appendChild(b);
   }
   const pick = document.createElement('label'); pick.className = 'pick';
-  pick.innerHTML = `<input type="color" value="${TONE[key] || '#192649'}"><span>Any color…</span>`;
+  pick.innerHTML = `<input type="color" value="${/^#/.test(TONE[key] || '') ? TONE[key] : '#192649'}"><span>Any color…</span>`;
   pick.querySelector('input').oninput = e => { TONE[key] = e.target.value; $$(id + ' button').forEach(x => x.classList.remove('on')); };
   el.appendChild(pick);
 }
@@ -1365,24 +1446,23 @@ function applyTeamColors() {
   if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); }
   else toast('No solid colors found.');
 }
-toneChips('#toneDark', 'dark'); toneChips('#toneLight', 'light');
+toneChips('#toneDark', 'dark'); toneChips('#toneLight', 'light'); toneChips('#tonePMain', 'pmain'); toneChips('#tonePEdge', 'pedge');
 $('#toneApply').onclick = applyTeamColors;
 let toneTool = 'view';
 function endTonePart(done) {
   if (S.tool !== 'tonebox') return;
-  S.tool = toneTool; $('#view').style.touchAction = S.tool === 'box' ? 'none' : 'manipulation';
+  S.tool = toneTool; $('#stage').style.touchAction = ''; $('#view').style.touchAction = S.tool === 'box' ? 'none' : 'manipulation';
   $('#view').style.cursor = S.tool === 'view' ? 'default' : 'crosshair';
-  $('#tonePart').textContent = 'Change just one part (like BASEBALL)'; $('#tonePart').classList.remove('dark');
+  $('#tonePart').textContent = 'Drag a box around the part';
   if (done) $('#tonePartHint').innerHTML = 'Done — that part changed. Tap <b>Undo</b> to take it back, or do another part.';
 }
 $('#tonePart').onclick = () => {
   if (!S.work) return;
   if (S.tool === 'tonebox') { endTonePart(false); return; }
-  if (!TONE.dark && !TONE.light) { $('#tonePartHint').innerHTML = '<b style="color:#c0262d">Pick a color for at least one part first.</b>'; return; }
   if (SH.mode === 'shirt') $('#viewMode button[data-m=edit]').click();
   toneTool = S.tool; S.tool = 'tonebox';
-  $('#view').style.touchAction = 'none'; $('#view').style.cursor = 'crosshair';
-  $('#tonePart').textContent = 'Cancel'; $('#tonePart').classList.add('dark');
+  $('#view').style.touchAction = 'none'; $('#stage').style.touchAction = 'none'; $('#view').style.cursor = 'crosshair';
+  $('#tonePart').textContent = 'Cancel';
   $('#tonePartHint').innerHTML = '<b>Now drag a box around the part</b> (like the word BASEBALL) on the picture.';
   $('#stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
 };
