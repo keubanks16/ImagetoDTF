@@ -21,6 +21,10 @@ on:
         description: "Submit for App Review after upload"
         type: boolean
         default: true
+      app_name:
+        description: "App Store name (leave blank to keep the current one)"
+        default: "GS Logos"
+        required: false
       whats_new:
         description: "What's New text (used for updates after the first release)"
         default: "Bug fixes and improvements."
@@ -110,6 +114,7 @@ jobs:
           APP_VERSION: ${{ github.event.inputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
           WHATS_NEW: ${{ github.event.inputs.whats_new }}
+          APP_NAME: ${{ github.event.inputs.app_name }}
         run: |
           python3 -m pip install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
           python3 scripts/asc_submit.py

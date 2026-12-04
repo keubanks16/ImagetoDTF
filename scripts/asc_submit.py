@@ -16,6 +16,7 @@ KEY_ID, ISSUER = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]
 KEY = open(os.path.expanduser(os.environ["ASC_KEY_PATH"])).read()
 BUNDLE, VERSION, BUILD = os.environ["BUNDLE_ID"], os.environ["APP_VERSION"], os.environ["BUILD_NUMBER"]
 WHATS_NEW = os.environ.get("WHATS_NEW") or "Bug fixes and improvements."
+APP_NAME = os.environ.get("APP_NAME", "").strip()
 
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED",
             "INVALID_BINARY", "DEVELOPER_ACTION_NEEDED"}
@@ -103,14 +104,33 @@ if match:
     version_id = match["id"]
 else:
     open_v = next((v for v in versions if v["attributes"]["appStoreState"] in EDITABLE), None)
-    if open_v:
-        die(f"Version {open_v['attributes']['versionString']} is still open in App Store Connect. "
-            f"Use that version number, or delete it before creating {VERSION}.")
+    if open_v:  # reuse the open (never released / rejected) version and give it the new number
+        print(f"Version {open_v['attributes']['versionString']} is still open "
+              f"({open_v['attributes']['appStoreState']}) - renaming it to {VERSION} and reusing it")
+        call("PATCH", f"/appStoreVersions/{open_v['id']}", {"data": {
+            "type": "appStoreVersions", "id": open_v["id"], "attributes": {"versionString": VERSION}}})
+        version_id = open_v["id"]
+if not match and not open_v:
     print(f"Creating version {VERSION}")
     version_id = call("POST", "/appStoreVersions", {"data": {
         "type": "appStoreVersions",
         "attributes": {"platform": "IOS", "versionString": VERSION, "releaseType": "AFTER_APPROVAL"},
         "relationships": {"app": {"data": {"type": "apps", "id": app_id}}}}})["data"]["id"]
+
+# 3b. App Store name (needs an editable App Info, i.e. a version that isn't live yet)
+if APP_NAME:
+    infos = call("GET", f"/apps/{app_id}/appInfos")["data"]
+    live = ("READY_FOR_SALE", "REPLACED_WITH_NEW_VERSION", "WAITING_FOR_REVIEW", "IN_REVIEW")
+    info = next((i for i in infos if (i["attributes"].get("appStoreState") or i["attributes"].get("state")) not in live), None) or infos[0]
+    for loc in call("GET", f"/appInfos/{info['id']}/appInfoLocalizations")["data"]:
+        if loc["attributes"].get("name") == APP_NAME:
+            continue
+        try:
+            call("PATCH", f"/appInfoLocalizations/{loc['id']}", {"data": {
+                "type": "appInfoLocalizations", "id": loc["id"], "attributes": {"name": APP_NAME}}})
+            print(f"App Store name ({loc['attributes'].get('locale')}): {APP_NAME}")
+        except RuntimeError as e:
+            die(f"Apple wouldn't change the App Store name to {APP_NAME!r} (it may be taken by another app). Details: {e}")
 
 # 4. Attach the build
 call("PATCH", f"/appStoreVersions/{version_id}/relationships/build",
@@ -153,4 +173,4 @@ try:
 except RuntimeError as e:
     die(f"Submitting for review failed. Fix what Apple lists below in App Store Connect, then run again. Details: {e}")
 
-print(f"Submitted GS DTF {VERSION} (build {BUILD}) for App Review.")
+print(f"Submitted {APP_NAME or apps[0]['attributes']['name']} {VERSION} (build {BUILD}) for App Review.")

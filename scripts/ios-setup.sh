@@ -10,7 +10,7 @@ set_key() { # key type value
   $PB -c "Add :$1 $2 $3" "$PLIST"
 }
 
-set_key CFBundleDisplayName string "GS DTF"
+set_key CFBundleDisplayName string "GS Logos"
 set_key NSPhotoLibraryUsageDescription string "Pick a design from your photos to turn into a DTF print file."
 set_key NSPhotoLibraryAddUsageDescription string "Save your finished DTF PNG to your photo library."
 set_key NSCameraUsageDescription string "Take a photo of a design to turn into a DTF print file."
