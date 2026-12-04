@@ -10,7 +10,10 @@ A single-page web app that turns a design into a print-ready DTF file: a transpa
    - **Box**: drag around white text. Every white shape fully inside the box changes to the selected color.
    - **Recolor**: tap a single area to fill it with a color. Shading is kept.
    - **Erase**: tap leftover background (gaps, loops) to make it transparent.
-3. **Exports at 300 DPI.** You set the print width in inches. The app upscales the image in smooth 2× steps and sharpens it. It then makes the edges solid (no semi-transparent pixels) and writes 300 DPI into the PNG's `pHYs` chunk.
+3. **Team colors (2-color logos).** One tap sets the dark parts and the light parts: *Navy + Columbia blue*, *Navy only*, *Columbia blue only* or *Flip*. Either part can also be any color or **see-through** (no ink, so the shirt color shows). The inside of letters like B, A and O stays see-through.
+   - **Box → Plain letters**: drag around outlined words (like BASEBALL) to remove each letter's outline and keep the solid letters.
+   - **Swap a color → See-through**: makes any one color transparent.
+4. **Exports at 300 DPI.** You set the print width in inches. The app upscales the image in smooth 2× steps and sharpens it. It then makes the edges solid (no semi-transparent pixels) and writes 300 DPI into the PNG's `pHYs` chunk.
 
 Everything runs in the browser and nothing is uploaded. There are no dependencies: the whole app is `index.html`.
 
