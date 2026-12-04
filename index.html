@@ -187,7 +187,9 @@
         <label class="f">Light parts <small>(outlines, inner borders)</small></label>
         <div class="pal" id="toneLight"></div>
         <div class="toggle"><div>See-through holes in letters<small>The inside of B, A, O and similar shows the shirt instead of a color</small></div><input type="checkbox" id="toneHoles" checked></div>
-        <button class="btn dark" id="toneApply" style="width:100%;margin-top:6px">Apply team colors</button>
+        <button class="btn dark" id="toneApply" style="width:100%;margin-top:6px">Apply to whole logo</button>
+        <button class="btn" id="tonePart" style="width:100%;margin-top:8px">Change just one part (like BASEBALL)</button>
+        <p class="hint" id="tonePartHint">Pick the colors above, tap this button, then drag a box around the part on the picture. Only that part changes. Plain letters take the <b>Dark parts</b> color.</p>
       </div>
       <div class="card">
         <h2>Fix colors</h2>
@@ -401,7 +403,7 @@
     </div>
   </div>
 </main>
-<p class="hint" style="text-align:center;margin:18px 0 28px">Version: Dec 3, 7:45 PM — Team colors (navy / Columbia blue / see-through in one tap), Box: plain letters, See-through color swap</p>
+<p class="hint" style="text-align:center;margin:18px 0 28px">Version: Dec 3, 7:55 PM — Team colors: change just one part (like BASEBALL) with a box</p>
 
 <div class="busy" id="busy"><div class="spin"></div><div id="busyMsg">Working…</div></div>
 
@@ -910,7 +912,13 @@ function toneHoles(d, W, H, tv) {
   return hole;
 }
 function applyTone(img, op) {
-  const d = img.data, W = img.width, H = img.height, N = W * H, sp = toneSplit(d, N);
+  const d = img.data, W = img.width, H = img.height, N = W * H, bx = op.box;
+  let sp;
+  if (bx) { // only the part inside the box: split its own dark/light colours
+    const bw = bx.x1 - bx.x0 + 1, bh = bx.y1 - bx.y0 + 1, sub = new Uint8ClampedArray(bw * bh * 4);
+    for (let y = 0; y < bh; y++) sub.set(d.subarray(((bx.y0 + y) * W + bx.x0) * 4, ((bx.y0 + y) * W + bx.x1 + 1) * 4), y * bw * 4);
+    sp = toneSplit(sub, bw * bh);
+  } else sp = toneSplit(d, N);
   if (!sp) return false;
   const { D, L } = sp, tv = new Float32Array(N);
   for (let p = 0; p < N; p++) tv[p] = toneT(d, p * 4, D, L);
@@ -918,6 +926,7 @@ function applyTone(img, op) {
   const A = op.dark ? hex2rgb(op.dark) : null, B0 = op.light ? hex2rgb(op.light) : null;
   for (let p = 0; p < N; p++) {
     const i = p * 4; if (d[i + 3] < 1) continue;
+    if (bx) { const x = p % W, y = (p / W) | 0; if (x < bx.x0 || x > bx.x1 || y < bx.y0 || y > bx.y1) continue; }
     const t = tv[p], B = hole && hole[p] ? null : B0;
     let rgb, a;
     if (A && B) { rgb = [0, 1, 2].map(c => A[c] * (1 - t) + B[c] * t); a = 1; }
@@ -1064,6 +1073,7 @@ const hints = {
   erase: '<b>Erase:</b> tap an area to make it transparent — great for leftover background and white outlines. Taps snap to nearby white, so you don\'t have to hit thin lines exactly.'
 };
 $$('#tools button').forEach(b => b.onclick = () => {
+  endTonePart(false);
   S.tool = b.dataset.tool;
   $$('#tools button').forEach(x => x.classList.toggle('on', x === b));
   $('#toolHint').innerHTML = S.tool === 'box' && S.boxMode === 'plain' ? hints.plain : hints[S.tool];
@@ -1240,10 +1250,10 @@ function toImg(e) {
 view.addEventListener('pointerdown', e => {
   if (S.tool === 'view') return;
   drag = { cx: e.clientX, cy: e.clientY, p: toImg(e) };
-  if (S.tool === 'box') { view.setPointerCapture(e.pointerId); e.preventDefault(); }
+  if (S.tool === 'box' || S.tool === 'tonebox') { view.setPointerCapture(e.pointerId); e.preventDefault(); }
 });
 view.addEventListener('pointermove', e => {
-  if (!drag || S.tool !== 'box') return;
+  if (!drag || (S.tool !== 'box' && S.tool !== 'tonebox')) return;
   const r = view.getBoundingClientRect();
   const x0 = Math.min(drag.cx, e.clientX) - r.left, y0 = Math.min(drag.cy, e.clientY) - r.top;
   Object.assign(boxEl.style, { display: 'block', left: x0 + 'px', top: y0 + 'px',
@@ -1255,7 +1265,12 @@ view.addEventListener('pointerup', e => {
   const moved = Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy), tol = +$('#tol').value;
   boxEl.style.display = 'none';
   let op = null;
-  if (S.tool === 'box') {
+  if (S.tool === 'tonebox') {
+    const q = toImg(e);
+    if (moved > 6) op = { type: 'tone', dark: TONE.dark || null, light: TONE.light || null, holes: $('#toneHoles').checked,
+      box: { x0: Math.min(drag.p[0], q[0]), y0: Math.min(drag.p[1], q[1]), x1: Math.max(drag.p[0], q[0]), y1: Math.max(drag.p[1], q[1]) } };
+    else { drag = null; return; }
+  } else if (S.tool === 'box') {
     const q = toImg(e);
     if (moved > 6 && S.boxMode === 'plain') op = { type: 'plain', x0: Math.min(drag.p[0], q[0]), y0: Math.min(drag.p[1], q[1]),
                           x1: Math.max(drag.p[0], q[0]), y1: Math.max(drag.p[1], q[1]) };
@@ -1268,7 +1283,8 @@ view.addEventListener('pointerup', e => {
   drag = null;
   if (op) {
     const test = copyID(S.work);
-    if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); }
+    if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); if (op.type === 'tone') endTonePart(true); }
+    else if (op.type === 'tone') $('#tonePartHint').innerHTML = '<b style="color:#c0262d">Nothing found in that box — draw it around the part.</b>';
     else toast(op.type === 'plain' ? 'No outlined letters found — draw the box a little bigger than the words.' : op.type === 'box' ? 'No white found in that box.' : 'That spot is already transparent.');
   }
 });
@@ -1343,13 +1359,33 @@ function applyTeamColors() {
   if (!S.work) return;
   if (!TONE.dark && !TONE.light) { toast('Pick a color for at least one part.'); return; }
   // replace the last team-colors step instead of stacking them (each one starts from the same design)
-  if (S.ops.length && S.ops[S.ops.length - 1].type === 'tone') { S.ops.pop(); replay(); }
+  const last = S.ops[S.ops.length - 1];
+  if (last && last.type === 'tone' && !last.box) { S.ops.pop(); replay(); }
   const op = { type: 'tone', dark: TONE.dark || null, light: TONE.light || null, holes: $('#toneHoles').checked }, test = copyID(S.work);
   if (applyOp(test, op)) { S.ops.push(op); S.work = test; render(); }
   else toast('No solid colors found.');
 }
 toneChips('#toneDark', 'dark'); toneChips('#toneLight', 'light');
 $('#toneApply').onclick = applyTeamColors;
+let toneTool = 'view';
+function endTonePart(done) {
+  if (S.tool !== 'tonebox') return;
+  S.tool = toneTool; $('#view').style.touchAction = S.tool === 'box' ? 'none' : 'manipulation';
+  $('#view').style.cursor = S.tool === 'view' ? 'default' : 'crosshair';
+  $('#tonePart').textContent = 'Change just one part (like BASEBALL)'; $('#tonePart').classList.remove('dark');
+  if (done) $('#tonePartHint').innerHTML = 'Done — that part changed. Tap <b>Undo</b> to take it back, or do another part.';
+}
+$('#tonePart').onclick = () => {
+  if (!S.work) return;
+  if (S.tool === 'tonebox') { endTonePart(false); return; }
+  if (!TONE.dark && !TONE.light) { $('#tonePartHint').innerHTML = '<b style="color:#c0262d">Pick a color for at least one part first.</b>'; return; }
+  if (SH.mode === 'shirt') $('#viewMode button[data-m=edit]').click();
+  toneTool = S.tool; S.tool = 'tonebox';
+  $('#view').style.touchAction = 'none'; $('#view').style.cursor = 'crosshair';
+  $('#tonePart').textContent = 'Cancel'; $('#tonePart').classList.add('dark');
+  $('#tonePartHint').innerHTML = '<b>Now drag a box around the part</b> (like the word BASEBALL) on the picture.';
+  $('#stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
+};
 $$('#tonePresets button').forEach(b => b.onclick = () => {
   TONE.dark = b.dataset.dark; TONE.light = b.dataset.light;
   toneChips('#toneDark', 'dark'); toneChips('#toneLight', 'light');
